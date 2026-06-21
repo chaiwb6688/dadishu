@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>打地鼠 🐹</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #2d5016 0%, #4a7c23 40%, #6b9b37 100%);
+    font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* ---- 顶部信息栏 ---- */
+  .hud {
+    display: flex;
+    gap: 1.5rem;
+    margin-bottom: 1.2rem;
+    padding: 0.6rem 1.6rem;
+    background: rgba(0,0,0,0.45);
+    border-radius: 16px;
+    color: #fff;
+    font-size: 1.3rem;
+    backdrop-filter: blur(6px);
+    justify-content: center;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .hud span { display: flex; align-items: center; gap: 0.4rem; }
+  .hud .score-val { color: #ffe066; font-weight: 700; }
+  .hud .time-val  { color: #ff6b6b; font-weight: 700; }
+  .hud .best-val  { color: #6bffc4; font-weight: 700; }
+
+  .pause-btn {
+    background: rgba(255,255,255,0.15);
+    border: 2px solid rgba(255,255,255,0.4);
+    color: #fff;
+    font-size: 1.1rem;
+    padding: 0.3rem 1rem;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background 0.2s, transform 0.15s;
+    display: none; /* 游戏开始后才显示 */
+  }
+  .pause-btn:hover { background: rgba(255,255,255,0.3); transform: scale(1.05); }
+  .pause-btn:active { transform: scale(0.95); }
+  .pause-btn.visible { display: inline-block; }
+
+  /* ---- 游戏网格 ---- */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1.2rem;
+    padding: 2rem;
+    background: rgba(0,0,0,0.25);
+    border-radius: 24px;
+    backdrop-filter: blur(4px);
+  }
+
+  /* ---- 地鼠洞 ---- */
+  .hole {
+    width: 140px;
+    height: 140px;
+    position: relative;
+    cursor: pointer;
+  }
+
+  .hole-bg {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 120px;
+    height: 36px;
+    background: radial-gradient(ellipse, #3b2415 60%, #2a1a0e 100%);
+    border-radius: 50%;
+    z-index: 3;
+  }
+
+  .mole-wrapper {
+    position: absolute;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 100px;
+    height: 100px;
+    overflow: hidden;
+    z-index: 2;
+  }
+
+  .mole {
+    position: absolute;
+    bottom: -100px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 64px;
+    line-height: 1;
+    transition: bottom 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+    pointer-events: none;
+  }
+
+  .mole.up {
+    bottom: 10px;
+  }
+
+  .mole.whacked {
+    bottom: 10px;
+    animation: whack 0.35s ease-out forwards;
+  }
+
+  @keyframes whack {
+    0%   { transform: translateX(-50%) scale(1) rotate(0deg); }
+    30%  { transform: translateX(-50%) scale(1.3) rotate(-15deg); }
+    100% { transform: translateX(-50%) scale(0.5) rotate(20deg); opacity: 0; bottom: -100px; }
+  }
+
+  /* ---- 得分飘字 ---- */
+  .float-score {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 1.6rem;
+    font-weight: 800;
+    color: #ffe066;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.6);
+    pointer-events: none;
+    z-index: 10;
+    animation: floatUp 0.8s ease-out forwards;
+  }
+
+  @keyframes floatUp {
+    0%   { opacity: 1; top: 10px; }
+    100% { opacity: 0; top: -40px; }
+  }
+
+  /* ---- 打击特效 ---- */
+  .hit-effect {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 2rem;
+    pointer-events: none;
+    z-index: 10;
+    animation: hitBurst 0.4s ease-out forwards;
+  }
+
+  @keyframes hitBurst {
+    0%   { transform: translateX(-50%) scale(0.5); opacity: 1; }
+    50%  { transform: translateX(-50%) scale(1.5); opacity: 1; }
+    100% { transform: translateX(-50%) scale(2); opacity: 0; }
+  }
+
+  /* ---- 遮罩层（开始 / 结束 / 暂停） ---- */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.7);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    backdrop-filter: blur(8px);
+    transition: opacity 0.3s;
+  }
+  .overlay.hidden { display: none; }
+
+  .overlay-card {
+    background: linear-gradient(145deg, #4a7c23, #3b6418);
+    border: 3px solid #6b9b37;
+    border-radius: 24px;
+    padding: 2.5rem 3rem;
+    text-align: center;
+    color: #fff;
+    box-shadow: 0 16px 48px rgba(0,0,0,0.5);
+    max-width: 400px;
+  }
+
+  .overlay-card h1 {
+    font-size: 2.5rem;
+    margin-bottom: 0.5rem;
+    text-shadow: 0 3px 8px rgba(0,0,0,0.4);
+  }
+
+  .overlay-card .subtitle {
+    font-size: 1.1rem;
+    color: #cde6a5;
+    margin-bottom: 1.5rem;
+  }
+
+  .overlay-card .final-score {
+    font-size: 4rem;
+    font-weight: 900;
+    color: #ffe066;
+    text-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    margin: 0.5rem 0;
+  }
+
+  .overlay-card .final-label {
+    font-size: 1rem;
+    color: #a8d060;
+    margin-bottom: 1rem;
+  }
+
+  .btn {
+    display: inline-block;
+    padding: 0.8rem 2.4rem;
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: #2d5016;
+    background: linear-gradient(180deg, #ffe066, #ffc800);
+    border: none;
+    border-radius: 14px;
+    cursor: pointer;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+    transition: transform 0.15s, box-shadow 0.15s;
+  }
+  .btn:hover  { transform: scale(1.06); box-shadow: 0 6px 20px rgba(0,0,0,0.4); }
+  .btn:active { transform: scale(0.97); }
+
+  .btn-row { display: flex; gap: 1rem; justify-content: center; margin-top: 0.5rem; }
+
+  .btn-secondary {
+    display: inline-block;
+    padding: 0.8rem 2.4rem;
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: #fff;
+    background: linear-gradient(180deg, #5a9e2f, #3d7a1a);
+    border: 2px solid #6b9b37;
+    border-radius: 14px;
+    cursor: pointer;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+    transition: transform 0.15s, box-shadow 0.15s;
+  }
+  .btn-secondary:hover  { transform: scale(1.06); box-shadow: 0 6px 20px rgba(0,0,0,0.4); }
+  .btn-secondary:active { transform: scale(0.97); }
+
+  /* ---- 锤子光标 ---- */
+  .grid .hole { cursor: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><text y="26" font-size="26">🔨</text></svg>') 8 8, pointer; }
+
+  /* ---- 响应式 ---- */
+  @media (max-width: 520px) {
+    .hole { width: 100px; height: 100px; }
+    .hole-bg { width: 86px; height: 28px; }
+    .mole-wrapper { width: 72px; height: 72px; }
+    .mole { font-size: 48px; }
+    .grid { gap: 0.6rem; padding: 1rem; }
+    .hud { font-size: 1rem; gap: 0.8rem; }
+    .overlay-card { padding: 1.5rem 2rem; }
+    .overlay-card h1 { font-size: 1.8rem; }
+  }
+</style>
+</head>
+<body>
+
+<!-- 开始界面 -->
+<div class="overlay" id="startOverlay">
+  <div class="overlay-card">
+    <h1>🐹 打地鼠</h1>
+    <p class="subtitle">在 30 秒内尽可能多地击打地鼠！</p>
+    <button class="btn" id="startBtn">开始游戏</button>
+  </div>
+</div>
+
+<!-- 暂停界面 -->
+<div class="overlay hidden" id="pauseOverlay">
+  <div class="overlay-card">
+    <h1>⏸️ 游戏暂停</h1>
+    <p class="subtitle">休息一下，随时继续！</p>
+    <div class="btn-row">
+      <button class="btn" id="resumeBtn">继续游戏</button>
+      <button class="btn-secondary" id="pauseRestartBtn">重新开始</button>
+    </div>
+  </div>
+</div>
+
+<!-- 结束界面 -->
+<div class="overlay hidden" id="endOverlay">
+  <div class="overlay-card">
+    <h1>🎉 时间到！</h1>
+    <p class="final-label">你的得分</p>
+    <div class="final-score" id="finalScore">0</div>
+    <p class="final-label">最高纪录：<span id="finalBest">0</span></p>
+    <button class="btn" id="restartBtn">再来一局</button>
+  </div>
+</div>
+
+<!-- 信息栏 -->
+<div class="hud">
+  <span>🏆 得分：<span class="score-val" id="scoreDisplay">0</span></span>
+  <span>⏱ 时间：<span class="time-val" id="timeDisplay">30</span>s</span>
+  <span>👑 最高：<span class="best-val" id="bestDisplay">0</span></span>
+  <button class="pause-btn" id="pauseBtn">⏸ 暂停</button>
+</div>
+
+<!-- 游戏网格 -->
+<div class="grid" id="grid"></div>
+
+<script>
+(function() {
+  // ---- 常量 ----
+  const GAME_DURATION = 30;
+  const HOLE_COUNT = 9;
+  const BASE_POP_INTERVAL = 1000;
+  const MIN_POP_INTERVAL = 400;
+  const BASE_STAY_TIME = 1500;
+  const MIN_STAY_TIME = 600;
+
+  // ---- 状态 ----
+  let score = 0;
+  let timeLeft = GAME_DURATION;
+  let bestScore = parseInt(localStorage.getItem('whack_best') || '0', 10);
+  let gameRunning = false;
+  let gamePaused = false;
+  let gameTimer = null;
+  let popTimer = null;
+  let activeMoles = new Set();
+  let pausedAt = 0;           // 暂停时的时间戳，用于恢复隐藏计时器
+  let moleTimers = {};        // { idx: { hideTimer, hideTime } }
+
+  // ---- DOM 引用 ----
+  const scoreDisplay  = document.getElementById('scoreDisplay');
+  const timeDisplay   = document.getElementById('timeDisplay');
+  const bestDisplay   = document.getElementById('bestDisplay');
+  const finalScore    = document.getElementById('finalScore');
+  const finalBest     = document.getElementById('finalBest');
+  const startOverlay  = document.getElementById('startOverlay');
+  const pauseOverlay  = document.getElementById('pauseOverlay');
+  const endOverlay    = document.getElementById('endOverlay');
+  const grid          = document.getElementById('grid');
+  const pauseBtn      = document.getElementById('pauseBtn');
+
+  bestDisplay.textContent = bestScore;
+
+  // ---- 创建 9 个洞 ----
+  const holes = [];
+  for (let i = 0; i < HOLE_COUNT; i++) {
+    const hole = document.createElement('div');
+    hole.className = 'hole';
+    hole.dataset.index = i;
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'mole-wrapper';
+
+    const mole = document.createElement('div');
+    mole.className = 'mole';
+    mole.textContent = '🐹';
+
+    const bg = document.createElement('div');
+    bg.className = 'hole-bg';
+
+    wrapper.appendChild(mole);
+    hole.appendChild(wrapper);
+    hole.appendChild(bg);
+    grid.appendChild(hole);
+
+    holes.push({ hole, mole });
+  }
+
+  // ---- 点击事件 ----
+  grid.addEventListener('mousedown', handleClick);
+  grid.addEventListener('touchstart', handleClick, { passive: false });
+
+  function handleClick(e) {
+    if (!gameRunning || gamePaused) return;
+    e.preventDefault();
+
+    const holeEl = e.target.closest('.hole');
+    if (!holeEl) return;
+
+    const idx = parseInt(holeEl.dataset.index, 10);
+    if (!activeMoles.has(idx)) return;
+
+    // 击中！
+    activeMoles.delete(idx);
+
+    // 清除该地鼠的隐藏计时器
+    if (moleTimers[idx]) {
+      clearTimeout(moleTimers[idx].hideTimer);
+      delete moleTimers[idx];
+    }
+
+    const mole = holes[idx].mole;
+    mole.classList.remove('up');
+    mole.classList.add('whacked');
+
+    score += 10;
+    scoreDisplay.textContent = score;
+
+    // 飘字
+    const floater = document.createElement('div');
+    floater.className = 'float-score';
+    floater.textContent = '+10';
+    holeEl.appendChild(floater);
+    setTimeout(() => floater.remove(), 800);
+
+    // 打击特效
+    const hit = document.createElement('div');
+    hit.className = 'hit-effect';
+    hit.textContent = ['💥','✨','⚡','🌟'][Math.floor(Math.random()*4)];
+    holeEl.appendChild(hit);
+    setTimeout(() => hit.remove(), 400);
+
+    // 动画结束后重置地鼠
+    setTimeout(() => {
+      mole.classList.remove('whacked');
+    }, 350);
+  }
+
+  // ---- 难度计算 ----
+  function getDifficulty() {
+    const elapsed = GAME_DURATION - timeLeft;
+    const progress = elapsed / GAME_DURATION;
+    const interval = BASE_POP_INTERVAL - (BASE_POP_INTERVAL - MIN_POP_INTERVAL) * progress;
+    const stay = BASE_STAY_TIME - (BASE_STAY_TIME - MIN_STAY_TIME) * progress;
+    return { interval, stay };
+  }
+
+  // ---- 地鼠出洞 ----
+  function popMole() {
+    if (!gameRunning || gamePaused) return;
+
+    const available = [];
+    for (let i = 0; i < HOLE_COUNT; i++) {
+      if (!activeMoles.has(i)) available.push(i);
+    }
+    if (available.length === 0) {
+      scheduleNext();
+      return;
+    }
+
+    const idx = available[Math.floor(Math.random() * available.length)];
+    activeMoles.add(idx);
+
+    const mole = holes[idx].mole;
+    mole.classList.remove('whacked');
+    mole.classList.add('up');
+
+    const { stay } = getDifficulty();
+
+    // 地鼠缩回
+    const hideTimer = setTimeout(() => {
+      if (activeMoles.has(idx)) {
+        activeMoles.delete(idx);
+        mole.classList.remove('up');
+      }
+      delete moleTimers[idx];
+    }, stay);
+
+    moleTimers[idx] = { hideTimer, hideTime: stay, startedAt: Date.now() };
+
+    scheduleNext();
+  }
+
+  function scheduleNext() {
+    if (!gameRunning || gamePaused) return;
+    const { interval } = getDifficulty();
+    const jitter = interval * 0.3 * (Math.random() - 0.5);
+    popTimer = setTimeout(popMole, interval + jitter);
+  }
+
+  // ---- 暂停 / 继续 ----
+  function pauseGame() {
+    if (!gameRunning || gamePaused) return;
+    gamePaused = true;
+
+    // 停止倒计时
+    clearInterval(gameTimer);
+    gameTimer = null;
+
+    // 停止出洞调度
+    clearTimeout(popTimer);
+    popTimer = null;
+
+    // 暂停所有地鼠隐藏计时器，记录剩余时间
+    for (const idx of Object.keys(moleTimers)) {
+      const entry = moleTimers[idx];
+      clearTimeout(entry.hideTimer);
+      entry.remaining = entry.hideTime - (Date.now() - entry.startedAt);
+      if (entry.remaining < 0) entry.remaining = 0;
+    }
+
+    pauseOverlay.classList.remove('hidden');
+    pauseBtn.textContent = '▶ 继续';
+  }
+
+  function resumeGame() {
+    if (!gameRunning || !gamePaused) return;
+    gamePaused = false;
+
+    pauseOverlay.classList.add('hidden');
+    pauseBtn.textContent = '⏸ 暂停';
+
+    // 恢复倒计时
+    gameTimer = setInterval(() => {
+      timeLeft--;
+      timeDisplay.textContent = timeLeft;
+      if (timeLeft <= 0) {
+        endGame();
+      }
+    }, 1000);
+
+    // 恢复所有地鼠隐藏计时器
+    for (const idx of Object.keys(moleTimers)) {
+      const entry = moleTimers[idx];
+      const i = parseInt(idx, 10);
+      entry.startedAt = Date.now();
+      entry.hideTime = entry.remaining;
+      entry.hideTimer = setTimeout(() => {
+        if (activeMoles.has(i)) {
+          activeMoles.delete(i);
+          holes[i].mole.classList.remove('up');
+        }
+        delete moleTimers[i];
+      }, entry.remaining);
+    }
+
+    // 恢复出洞调度
+    scheduleNext();
+  }
+
+  // ---- 游戏流程 ----
+  function startGame() {
+    score = 0;
+    timeLeft = GAME_DURATION;
+    gameRunning = true;
+    gamePaused = false;
+    activeMoles.clear();
+    moleTimers = {};
+
+    scoreDisplay.textContent = '0';
+    timeDisplay.textContent = GAME_DURATION;
+
+    startOverlay.classList.add('hidden');
+    endOverlay.classList.add('hidden');
+    pauseOverlay.classList.add('hidden');
+
+    pauseBtn.classList.add('visible');
+    pauseBtn.textContent = '⏸ 暂停';
+
+    // 清理残留动画
+    for (let i = 0; i < HOLE_COUNT; i++) {
+      holes[i].mole.classList.remove('up', 'whacked');
+    }
+
+    // 倒计时
+    gameTimer = setInterval(() => {
+      timeLeft--;
+      timeDisplay.textContent = timeLeft;
+      if (timeLeft <= 0) {
+        endGame();
+      }
+    }, 1000);
+
+    // 开始出洞
+    popMole();
+  }
+
+  function endGame() {
+    gameRunning = false;
+    gamePaused = false;
+    clearInterval(gameTimer);
+    clearTimeout(popTimer);
+
+    // 清除所有地鼠计时器
+    for (const idx of Object.keys(moleTimers)) {
+      clearTimeout(moleTimers[idx].hideTimer);
+    }
+    moleTimers = {};
+
+    // 清除所有活跃地鼠
+    for (let i = 0; i < HOLE_COUNT; i++) {
+      holes[i].mole.classList.remove('up', 'whacked');
+    }
+    activeMoles.clear();
+
+    pauseBtn.classList.remove('visible');
+
+    // 更新最高分
+    if (score > bestScore) {
+      bestScore = score;
+      localStorage.setItem('whack_best', bestScore);
+    }
+    bestDisplay.textContent = bestScore;
+
+    // 显示结束界面
+    finalScore.textContent = score;
+    finalBest.textContent = bestScore;
+    endOverlay.classList.remove('hidden');
+  }
+
+  // ---- 按钮绑定 ----
+  document.getElementById('startBtn').addEventListener('click', startGame);
+  document.getElementById('restartBtn').addEventListener('click', startGame);
+  document.getElementById('pauseRestartBtn').addEventListener('click', startGame);
+  document.getElementById('resumeBtn').addEventListener('click', resumeGame);
+
+  // 暂停按钮
+  pauseBtn.addEventListener('click', function() {
+    if (gamePaused) {
+      resumeGame();
+    } else {
+      pauseGame();
+    }
+  });
+
+  // 键盘快捷键：空格 / Esc 暂停
+  document.addEventListener('keydown', function(e) {
+    if (!gameRunning) return;
+    if (e.key === 'Escape' || e.key === ' ' || e.key === 'p' || e.key === 'P') {
+      e.preventDefault();
+      if (gamePaused) {
+        resumeGame();
+      } else {
+        pauseGame();
+      }
+    }
+  });
+
+})();
+</script>
+</body>
+</html>
